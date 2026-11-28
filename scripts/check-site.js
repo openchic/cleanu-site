@@ -10,6 +10,7 @@ import { downloadPath, loadReleases, releaseId } from '../src/data/releases.js';
 const directory = fileURLToPath(new URL('../dist/', import.meta.url));
 const site = resolveSiteUrl(process.env.SITE_URL);
 const base = site?.pathname.replace(/\/$/, '') ?? '';
+const gaMeasurementId = process.env.GA_MEASUREMENT_ID?.trim() ?? '';
 const expectedUrl = site ? pageUrlFor(site) : null;
 // URL resolution needs an origin even when checking a build without a public site URL.
 const linkOrigin = site?.origin ?? 'https://site-check.invalid';
@@ -70,6 +71,33 @@ function checkReleaseData(html, route, page, locale) {
   } else if (page === 'changelog') {
     const ids = [...html.matchAll(/<li class="log__item" id="([^"]+)">/g)].map(([, id]) => id);
     if (ids.join() !== expectedReleaseIds.join()) throw new Error(`Changelog versions differ from the release catalog: ${route}`);
+  }
+}
+
+function checkAnalytics(html, route, page) {
+  const tagUrl = 'https://www.googletagmanager.com/gtag/js?id=';
+  const tagIndex = html.indexOf(tagUrl);
+  if (page === 'privacy' && (!html.includes('Google Analytics') || !html.includes('https://policies.google.com/privacy'))) {
+    throw new Error(`Google Analytics privacy disclosure is missing: ${route}`);
+  }
+  if (!gaMeasurementId) {
+    if (tagIndex !== -1) throw new Error(`GA4 tag must be omitted without a Measurement ID: ${route}`);
+    return;
+  }
+
+  if (!/^G-[A-Z0-9]+$/.test(gaMeasurementId)) throw new Error('GA_MEASUREMENT_ID has an invalid format');
+  if (tagIndex === -1 || !html.includes(`${tagUrl}${gaMeasurementId}`)) {
+    throw new Error(`GA4 tag is missing or has the wrong Measurement ID: ${route}`);
+  }
+  const cleanupIndex = html.indexOf('history.replaceState');
+  const configIndex = html.indexOf("gtag('config'");
+  const loadIndex = html.indexOf('document.head.append(script)');
+  if (cleanupIndex === -1 || configIndex <= cleanupIndex || loadIndex <= configIndex) {
+    throw new Error(`Page URL must be sanitized before GA4 loads: ${route}`);
+  }
+  if (!html.includes('send_page_view: true') || !html.includes('page_referrer: pageReferrer')
+    || !html.includes('allow_ad_personalization_signals: false')) {
+    throw new Error(`GA4 privacy settings are missing: ${route}`);
   }
 }
 
@@ -136,7 +164,7 @@ for (const locale of siteLocales) {
     const route = localizedRoute(locale, page);
     const html = await readFile(join(directory, route ? `${route}.html` : 'index.html'), 'utf8');
     const current = pageLocation(route);
-    if (!html.includes(`<html lang="${locale}">`)) throw new Error(`Incorrect page language: ${current.pathname}`);
+    if (!new RegExp(`<html lang="${locale}"(?:\\s|>)`).test(html)) throw new Error(`Incorrect page language: ${current.pathname}`);
     const otherLocale = locale === 'en' ? 'zh-CN' : 'en';
     const languageHref = html.match(/data-language-link href="([^"]+)"/)?.[1];
     const expectedHref = pageLocation(localizedRoute(otherLocale, page)).pathname;
@@ -149,6 +177,7 @@ for (const locale of siteLocales) {
       const sanitizer = html.indexOf('URLSearchParams');
       if (sanitizer > html.indexOf('rel="icon"')) throw new Error(`Return sanitizer is too late: ${route}`);
     }
+    checkAnalytics(html, route, page);
     await checkLinks(html, route, current);
     checkReleaseData(html, route, page, locale);
     checkMetadata(html, route, locale, page);

@@ -24,7 +24,7 @@ const dateFormat = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'lo
                 <div class="log__heading">
                   <h2 class="log__ver"><a href={`#${releaseId(release.version)}`}>{`v${release.version}`}</a></h2>
                   {release === latest && (
-                    <a class="log__download" href={assetHref(downloadPath(release))} download aria-label={`${translations.common.download} v${release.version}`}>
+                    <a class="log__download" href={assetHref(downloadPath(release))} download aria-label={`${translations.common.download} v${release.version}`} data-analytics-download="changelog">
                       {translations.common.download}
                     </a>
                   )}

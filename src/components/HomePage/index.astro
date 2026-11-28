@@ -31,9 +31,9 @@ const structuredData = urls
         <p class="hero__desc">{translations.index.intro}</p>
         <div class="hero__actions">
           {purchaseHref
-            ? <a class="btn btn--primary" href={purchaseHref} rel="noreferrer">{translations.index.pricingBuy}</a>
+            ? <a class="btn btn--primary" href={purchaseHref} rel="noreferrer" data-analytics-purchase="hero" data-analytics-impression="hero">{translations.index.pricingBuy}</a>
             : <button class="btn btn--primary" type="button" disabled title={translations.index.pricingClosed}>{translations.index.pricingClosed}</button>}
-          <a class="btn btn--ghost" href={downloadHref} data-download>{translations.common.download}</a>
+          <a class="btn btn--ghost" href={downloadHref} data-download data-analytics-download={latestRelease ? 'hero' : undefined}>{translations.common.download}</a>
         </div>
         <p class="hero__meta">
           <span class="hero__meta-group hero__meta-group--purchase">
@@ -165,7 +165,7 @@ const structuredData = urls
           <p class="pricing__note">{translations.index.pricingPayment}</p>
           <div class="pricing__actions">
             {purchaseHref
-              ? <a class="btn btn--primary" href={purchaseHref} rel="noreferrer">{translations.index.pricingBuy}</a>
+              ? <a class="btn btn--primary" href={purchaseHref} rel="noreferrer" data-analytics-purchase="pricing" data-analytics-impression="pricing">{translations.index.pricingBuy}</a>
               : <button class="btn btn--primary" type="button" disabled>{translations.index.pricingClosed}</button>}
           </div>
         </div>

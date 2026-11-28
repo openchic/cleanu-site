@@ -22,6 +22,9 @@ if (urls && isIndexable) {
 }
 const graph = [...baseNodes({ locale, page, translations, urls }), ...structuredData].filter(Boolean);
 const runtimeTranslations = runtimeTranslationsFor(translations);
+const gaMeasurementId = import.meta.env.PROD ? process.env.GA_MEASUREMENT_ID?.trim() : undefined;
+const isCheckoutPage = page === 'checkout';
+const gaTagUrl = gaMeasurementId ? `https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}` : null;
 ---
 
 <!DOCTYPE html>
@@ -29,20 +32,69 @@ const runtimeTranslations = runtimeTranslationsFor(translations);
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    {page === 'checkout' && <>
+    {isCheckoutPage && <>
       <meta name="robots" content="noindex, noarchive">
       <meta name="referrer" content="no-referrer">
       <script is:inline>
         (function () {
+          const { dataset } = document.documentElement;
           try {
-            var status = new URLSearchParams(location.search).get('status');
-            document.documentElement.dataset.checkoutStatus = ['succeeded', 'processing', 'failed', 'cancelled'].includes(status) ? status : 'unknown';
+            const status = new URLSearchParams(location.search).get('status');
+            if (status !== null) {
+              dataset.checkoutStatus = ['succeeded', 'processing', 'failed', 'cancelled'].includes(status)
+                ? status
+                : 'unknown';
+            }
           } catch (e) { /* keep neutral guidance */ }
-          try { history.replaceState(null, '', location.pathname); } catch (e) { /* no-referrer still applies */ }
+          try {
+            history.replaceState(null, '', location.pathname);
+            dataset.checkoutUrlClean = 'true';
+          } catch (e) { /* analytics requires a clean checkout URL */ }
         })();
       </script>
     </>}
     <title>{pageTranslations.title}</title>
+    {gaTagUrl && (
+      <script is:inline define:vars={{ gaMeasurementId, gaTagUrl, isCheckoutPage }}>
+        (function () {
+          const { dataset } = document.documentElement;
+          if (isCheckoutPage && dataset.checkoutUrlClean !== 'true') return;
+          let pageReferrer = '';
+          try {
+            if (!isCheckoutPage && location.search) {
+              history.replaceState(history.state, '', location.pathname + location.hash);
+            }
+            if (document.referrer) {
+              const referrer = new URL(document.referrer);
+              if (referrer.protocol === 'https:' || referrer.protocol === 'http:') {
+                pageReferrer = referrer.origin;
+              }
+            }
+          } catch (e) { return; /* keep analytics off if URL cleanup fails */ }
+
+          window.dataLayer = window.dataLayer || [];
+          function gtag() { window.dataLayer.push(arguments); }
+          window.gtag = gtag;
+          gtag('js', new Date());
+          gtag('config', gaMeasurementId, {
+            send_page_view: true,
+            page_location: location.origin + location.pathname,
+            page_referrer: pageReferrer,
+            allow_google_signals: false,
+            allow_ad_personalization_signals: false,
+          });
+          if (isCheckoutPage && dataset.checkoutStatus) {
+            gtag('event', 'checkout_return', {
+              return_status: dataset.checkoutStatus,
+            });
+          }
+          const script = document.createElement('script');
+          script.async = true;
+          script.src = gaTagUrl;
+          document.head.append(script);
+        })();
+      </script>
+    )}
     {pageTranslations.description && <meta name="description" content={pageTranslations.description}>}
     {canonical && <link rel="canonical" href={canonical}>}
     <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">

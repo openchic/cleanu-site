@@ -73,6 +73,7 @@ jobs:
       - name: Build project
         env:
           REQUIRE_SITE_URL: 'true'
+          GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
           PURCHASE_ENABLED: ${{ vars.PURCHASE_ENABLED }}
           DODO_PRODUCT_ID: ${{ vars.DODO_PRODUCT_ID }}
           DODO_PAYMENT_LINK: ${{ vars.DODO_PAYMENT_LINK }}
@@ -84,6 +85,8 @@ jobs:
         run: pnpm release:assets
 
       - name: Verify static pages and purchase return privacy
+        env:
+          GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
         run: pnpm site:check
 
       - name: Check release revision and production version

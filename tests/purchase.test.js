@@ -105,20 +105,73 @@ test('return initialization keeps only a status enum, clears query, fragment and
   const source = await readFile(new URL('../src/layouts/SiteLayout.astro', import.meta.url), 'utf8');
   const script = [...source.matchAll(/<script is:inline>([\s\S]*?)<\/script>/g)].map((match) => match[1])
     .find((value) => value.includes('URLSearchParams'));
-  for (const status of ['succeeded', 'processing', 'failed', 'cancelled', 'unknown', '<script>alert(1)</script>', '']) {
+  for (const status of ['succeeded', 'processing', 'failed', 'cancelled', 'unknown', '<script>alert(1)</script>', '', null]) {
     const dataset = {};
     const historyCalls = [];
     vm.runInNewContext(script, {
       URLSearchParams, document: { documentElement: { dataset } },
-      location: { pathname: '/en/purchase/complete/', search: `?status=${encodeURIComponent(status)}&email=private%40example.com&license_key=SECRET&payment_id=ORDER`, hash: '#SECRET' },
-      history: { replaceState: (...args) => historyCalls.push(args) },
+      location: {
+        pathname: '/en/purchase/complete/',
+        search: `?email=private%40example.com&license_key=SECRET&payment_id=ORDER${status === null ? '' : `&status=${encodeURIComponent(status)}`}`,
+        hash: '#SECRET',
+      },
+      history: { state: { fixture: true }, replaceState: (...args) => historyCalls.push(args) },
     });
-    assert.equal(dataset.checkoutStatus, ['succeeded', 'processing', 'failed', 'cancelled'].includes(status) ? status : 'unknown');
+    const expectedStatus = ['succeeded', 'processing', 'failed', 'cancelled'].includes(status) ? status : 'unknown';
+    assert.equal(dataset.checkoutStatus, status === null ? undefined : expectedStatus);
+    assert.equal(dataset.checkoutUrlClean, 'true');
     assert.deepEqual(historyCalls, [[null, '', '/en/purchase/complete/']]);
     assert.equal(JSON.stringify(dataset).includes('SECRET'), false);
   }
   assert.ok(source.indexOf('URLSearchParams') < source.indexOf('<link rel="icon"'));
   assert.match(source, /name="referrer" content="no-referrer"/);
+});
+
+test('checkout analytics waits for URL cleanup and sends only safe URL fields and status', async () => {
+  const source = await readFile(new URL('../src/layouts/SiteLayout.astro', import.meta.url), 'utf8');
+  const script = source.match(/<script is:inline define:vars=\{\{ gaMeasurementId, gaTagUrl, isCheckoutPage \}\}>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+
+  for (const checkoutUrlClean of [undefined, 'true']) {
+    for (const checkoutStatus of [undefined, 'succeeded']) {
+      const document = {
+        documentElement: { dataset: { checkoutUrlClean, checkoutStatus } },
+        referrer: 'https://checkout.fixture.test/payment/ORDER?email=private%40example.com#SECRET',
+        createElement: () => ({}),
+        head: { append: (element) => appended.push(element) },
+      };
+      const window = {};
+      const appended = [];
+      const gaTagUrl = 'https://www.googletagmanager.com/gtag/js?id=G-FIXTURE';
+      vm.runInNewContext(script, {
+        URL,
+        document,
+        window,
+        location: { origin: 'https://site.fixture.test', pathname: '/purchase/complete' },
+        gaMeasurementId: 'G-FIXTURE',
+        gaTagUrl,
+        isCheckoutPage: true,
+      });
+      if (!checkoutUrlClean) {
+        assert.equal(window.dataLayer, undefined);
+        assert.equal(appended.length, 0);
+        continue;
+      }
+      const commands = Array.from(window.dataLayer, (command) => Array.from(command));
+      const config = commands.find(([name]) => name === 'config')[2];
+      assert.equal(config.page_location, 'https://site.fixture.test/purchase/complete');
+      assert.equal(config.page_referrer, 'https://checkout.fixture.test');
+      assert.doesNotMatch(JSON.stringify(commands), /private|SECRET|ORDER/);
+      const events = commands.filter(([name]) => name === 'event');
+      assert.equal(events.length, checkoutStatus ? 1 : 0);
+      if (checkoutStatus) {
+        assert.equal(events[0][1], 'checkout_return');
+        assert.equal(events[0][2].return_status, checkoutStatus);
+      }
+      assert.equal(appended.length, 1);
+      assert.equal(appended[0].src, gaTagUrl);
+    }
+  }
 });
 
 test('Cloudflare response rules cover both languages including deployment subpaths', () => {

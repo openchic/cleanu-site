@@ -6,6 +6,74 @@ import { translate } from './translations.js';
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var root = document.documentElement;
 
+  if (typeof window.gtag === 'function') {
+    const PURCHASE_EVENT_TIMEOUT_MS = 250;
+    var purchaseNavigationTimer = null;
+
+    function trackEvent(name, parameters) {
+      window.gtag('event', name, parameters);
+    }
+
+    document.addEventListener('click', function (event) {
+      if (!event.isTrusted || event.defaultPrevented || !event.target.closest) return;
+      var download = event.target.closest('[data-analytics-download]');
+      if (download) {
+        var downloadLocation = download.dataset.analyticsDownload;
+        if (downloadLocation === 'hero' || downloadLocation === 'changelog') {
+          trackEvent('download_click', { button_location: downloadLocation });
+        }
+        return;
+      }
+
+      var purchase = event.target.closest('[data-analytics-purchase]');
+      if (!purchase) return;
+      var purchaseLocation = purchase.dataset.analyticsPurchase;
+      if (purchaseLocation !== 'hero' && purchaseLocation !== 'pricing') return;
+
+      var parameters = { button_location: purchaseLocation };
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+        trackEvent('purchase_click', parameters);
+        return;
+      }
+
+      event.preventDefault();
+      if (purchaseNavigationTimer !== null) return;
+
+      function openCheckout() {
+        if (purchaseNavigationTimer !== timer) return;
+        window.clearTimeout(timer);
+        purchaseNavigationTimer = null;
+        // Replay the link so its noreferrer policy still applies.
+        purchase.click();
+      }
+
+      var timer = window.setTimeout(openCheckout, PURCHASE_EVENT_TIMEOUT_MS);
+      purchaseNavigationTimer = timer;
+      trackEvent('purchase_click', {
+        ...parameters,
+        event_callback: openCheckout,
+        event_timeout: PURCHASE_EVENT_TIMEOUT_MS,
+      });
+    });
+
+    var purchaseButtons = document.querySelectorAll('[data-analytics-impression]');
+    if (purchaseButtons.length && 'IntersectionObserver' in window) {
+      var reportedLocations = new Set();
+      var purchaseObserver = new IntersectionObserver(function (entries, observer) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.5) return;
+          var location = entry.target.dataset.analyticsImpression;
+          if ((location === 'hero' || location === 'pricing') && !reportedLocations.has(location)) {
+            reportedLocations.add(location);
+            trackEvent('purchase_button_impression', { button_location: location });
+          }
+          observer.unobserve(entry.target);
+        });
+      }, { threshold: 0.5 });
+      purchaseButtons.forEach(function (button) { purchaseObserver.observe(button); });
+    }
+  }
+
   /* 返回顶部后移除地址栏片段；滚动区块锚点由下方的导航同步维护。 */
   function hideTopHash() {
     if (location.hash !== '#top') return;
